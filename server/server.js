@@ -79,6 +79,79 @@ app.post('/trips/join', auth, async (req, res) => {
   res.json(trip);
 });
 
+app.patch('/trips/:id/members/:userId', auth, async (req, res) => {
+  const { id, userId } = req.params;
+  const role = req.body?.role;
+  if (!mongoose.isValidObjectId(id)) return res.status(400).json({ error: 'Invalid trip' });
+  if (!['viewer', 'planner'].includes(role)) return res.status(400).json({ error: 'Invalid role' });
+
+  const trip = await Trip.findById(id);
+  if (!trip) return res.status(404).json({ error: 'Trip not found' });
+
+  const me = trip.members.find((m) => String(m.user) === req.userId);
+  if (me?.role !== 'leader') return res.status(403).json({ error: 'Only the leader can change roles' });
+
+  const member = trip.members.find((m) => String(m.user) === userId);
+  if (!member || member.role === 'leader') return res.status(400).json({ error: 'Cannot change this member' });
+
+  member.role = role;
+  await trip.save();
+  res.json(trip);
+});
+
+const { Server } = require('socket.io');
+
+const Item = mongoose.model('Item', new mongoose.Schema({
+  trip: { type: mongoose.Schema.Types.ObjectId, ref: 'Trip', required: true },
+  title: { type: String, required: true, maxlength: 100 },
+  day: { type: Number, required: true, min: 1, max: 30 },
+  version: { type: Number, default: 1 },
+}));
+
+function startSockets(server) {
+  const io = new Server(server, { cors: { origin: 'http://localhost:5173' } });
+  io.use((socket, next) => {
+    try {
+      socket.userId = jwt.verify(socket.handshake.auth.token, process.env.JWT_SECRET).id;
+      next();
+    } catch { next(new Error('Please log in')); }
+  });
+
+  io.on('connection', (socket) => {
+    const roleIn = async (tripId) => {
+      const trip = await Trip.findById(tripId);
+      return trip?.members.find((m) => String(m.user) === socket.userId)?.role;
+    };
+    const canEdit = async (tripId) => ['leader', 'planner'].includes(await roleIn(tripId));
+    const handle = (event, fn) => socket.on(event, async (data, reply) => {
+      if (typeof reply !== 'function') return;
+      try { reply(await fn(data || {})); } catch { reply({ error: 'Invalid request' }); }
+    });
+
+    handle('join', async ({ tripId }) => {
+      if (!(await roleIn(tripId))) return { error: 'Not a member' };
+      socket.join(tripId);
+      return { items: await Item.find({ trip: tripId }) };
+    });
+    handle('add', async ({ tripId, title, day }) => {
+      if (!(await canEdit(tripId))) return { error: 'Viewers cannot edit' };
+      io.to(tripId).emit('item', await Item.create({ trip: tripId, title, day }));
+      return {};
+    });
+    handle('move', async ({ tripId, itemId, day, version }) => {
+      if (!(await canEdit(tripId))) return { error: 'Viewers cannot edit' };
+      if (!Number.isInteger(day) || day < 1 || day > 30) return { error: 'Invalid day' };
+      const item = await Item.findOneAndUpdate(
+        { _id: itemId, trip: tripId, version },
+        { day, $inc: { version: 1 } },
+        { returnDocument: 'after' });
+      if (!item) return { error: 'Conflict: someone changed it first', item: await Item.findOne({ _id: itemId, trip: tripId }) };
+      io.to(tripId).emit('item', item);
+      return {};
+    });
+  });
+}
+
 mongoose.connect(process.env.MONGO_URI)
-  .then(() => app.listen(5000, () => console.log('Server on port 5000')))
+  .then(() => startSockets(app.listen(5000, () => console.log('Server on port 5000'))))
   .catch(console.error);

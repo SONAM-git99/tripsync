@@ -1,3 +1,4 @@
+import Board from './Board';
 import { useState } from 'react';
 
 const API = 'http://localhost:5000';
@@ -60,8 +61,9 @@ export default function App() {
             <button onClick={() => openTrip('/trips/join', { inviteCode: code })}>Join trip</button>
           </p>
           {trip && (
-            <h3>{trip.destination}: code {trip.inviteCode}, members {trip.members.length}</h3>
-          )}
+  <h3>{trip.destination}: code {trip.inviteCode}, members {trip.members.length}</h3>
+)}
+{trip && <Board key={trip._id} token={token} tripId={trip._id} />}
         </>
       )}
     </main>
