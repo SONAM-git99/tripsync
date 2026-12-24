@@ -108,6 +108,11 @@ const Item = mongoose.model('Item', new mongoose.Schema({
   version: { type: Number, default: 1 },
 }));
 
+const Message = mongoose.model('Message', new mongoose.Schema({
+  trip: { type: mongoose.Schema.Types.ObjectId, ref: 'Trip', required: true },
+  name: String,
+  text: { type: String, required: true, maxlength: 500 },
+}, { timestamps: true }));
 function startSockets(server) {
   const io = new Server(server, { cors: { origin: 'http://localhost:5173' } });
   io.use((socket, next) => {
@@ -126,6 +131,25 @@ function startSockets(server) {
     const handle = (event, fn) => socket.on(event, async (data, reply) => {
       if (typeof reply !== 'function') return;
       try { reply(await fn(data || {})); } catch { reply({ error: 'Invalid request' }); }
+    });
+
+        handle('chat:join', async ({ tripId }) => {
+      if (!(await roleIn(tripId))) return { error: 'Not a member' };
+      socket.join(`chat:${tripId}`);
+      const last = await Message.find({ trip: tripId }).sort({ createdAt: -1 }).limit(50);
+      return { messages: last.reverse() };
+    });
+    handle('chat:send', async ({ tripId, text }) => {
+      if (!(await roleIn(tripId))) return { error: 'Not a member' };
+      if (typeof text !== 'string' || !text.trim()) return { error: 'Empty message' };
+      const user = await User.findById(socket.userId);
+      const msg = await Message.create({ trip: tripId, name: user.email.split('@')[0], text: text.trim() });
+      io.to(`chat:${tripId}`).emit('chat:message', msg);
+      return {};
+    });
+    socket.on('typing', ({ tripId } = {}) => {
+      const room = `chat:${tripId}`;
+      if (socket.rooms.has(room)) socket.to(room).emit('typing');
     });
 
     handle('join', async ({ tripId }) => {

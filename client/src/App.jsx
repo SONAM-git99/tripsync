@@ -1,4 +1,5 @@
 import Board from './Board';
+import Chat from './Chat';
 import { useState } from 'react';
 
 const API = 'http://localhost:5000';
@@ -64,6 +65,8 @@ export default function App() {
   <h3>{trip.destination}: code {trip.inviteCode}, members {trip.members.length}</h3>
 )}
 {trip && <Board key={trip._id} token={token} tripId={trip._id} />}
+{trip && <Chat key={`chat-${trip._id}`} token={token} tripId={trip._id} />}
+
         </>
       )}
     </main>
