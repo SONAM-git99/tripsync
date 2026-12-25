@@ -1,3 +1,4 @@
+import Ask from './Ask';
 import Board from './Board';
 import Chat from './Chat';
 import { useState } from 'react';
@@ -66,6 +67,7 @@ export default function App() {
 )}
 {trip && <Board key={trip._id} token={token} tripId={trip._id} />}
 {trip && <Chat key={`chat-${trip._id}`} token={token} tripId={trip._id} />}
+{trip && <Ask key={`ask-${trip._id}`} token={token} tripId={trip._id} />}
 
         </>
       )}

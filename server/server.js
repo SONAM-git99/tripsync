@@ -98,6 +98,16 @@ app.patch('/trips/:id/members/:userId', auth, async (req, res) => {
   await trip.save();
   res.json(trip);
 });
+const { suggest } = require('./concierge');
+
+app.post('/trips/:id/ai/ask', auth, async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: 'Invalid trip' });
+  const trip = await Trip.findOne({ _id: req.params.id, 'members.user': req.userId });
+  if (!trip) return res.status(403).json({ error: 'Not a member' });
+  const [best] = suggest(req.body || {});
+  if (!best) return res.json({ answer: 'No venue matches these limits.', sources: [] });
+  res.json({ answer: `${best.name}: ₹${best.price} per person, open ${best.open}-${best.close}.`, sources: [best.id] });
+});
 
 const { Server } = require('socket.io');
 
