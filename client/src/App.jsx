@@ -1,74 +1,45 @@
-import Ask from './Ask';
-import Board from './Board';
-import Chat from './Chat';
 import { useState } from 'react';
-
-const API = 'http://localhost:5000';
+import Room from './Room';
+import Home from './Home';
 
 export default function App() {
-  const [token, setToken] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [destination, setDestination] = useState('');
-  const [code, setCode] = useState('');
-  const [trip, setTrip] = useState(null);
+  const [user, setUser] = useState(null);
+  const [tripId, setTripId] = useState('');
+  const [f, setF] = useState({ email: '', password: '', destination: '', budget: '', inviteCode: '' });
   const [error, setError] = useState('');
-
-  async function post(path, body) {
+  const input = (name, placeholder, type = 'text') => (
+    <input type={type} placeholder={placeholder} value={f[name]} onChange={(e) => setF({ ...f, [name]: e.target.value })} />
+  );
+  async function post(path, body, done) {
     setError('');
     try {
-      const res = await fetch(API + path, {
+      const res = await fetch('http://localhost:5000' + path, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user?.token}` },
         body: JSON.stringify(body),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      return data;
-    } catch (e) {
-      setError(e.message);
-    }
+      if (res.ok) done(data); else setError(data.error);
+    } catch { setError('Server not reachable'); }
   }
-
-  async function signIn(path) {
-    const data = await post(path, { email, password });
-    if (data) setToken(data.token);
-  }
-
-  async function openTrip(path, body) {
-    const data = await post(path, body);
-    if (data) setTrip(data);
-  }
-
   return (
     <main>
       <h1>TripSync</h1>
-      {error && <p style={{ color: 'red' }}>{error}</p>}
-
-      {!token ? (
-        <>
-          <input placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <input type="password" placeholder="Password (8+)" value={password} onChange={(e) => setPassword(e.target.value)} />
-          <button onClick={() => signIn('/login')}>Login</button>
-          <button onClick={() => signIn('/register')}>Register</button>
-        </>
+      <p style={{ color: 'crimson' }}>{error}</p>
+      {!user ? (
+        <p>
+          {input('email', 'Email')}{input('password', 'Password (8+)', 'password')}
+          <button onClick={() => post('/login', f, setUser)}>Log in</button>
+          <button onClick={() => post('/register', f, setUser)}>Register</button>
+        </p>
       ) : (
         <>
-          <p>
-            <input placeholder="Destination" value={destination} onChange={(e) => setDestination(e.target.value)} />
-            <button onClick={() => openTrip('/trips', { destination })}>Create trip</button>
-          </p>
-          <p>
-            <input placeholder="Invite code" value={code} onChange={(e) => setCode(e.target.value)} />
-            <button onClick={() => openTrip('/trips/join', { inviteCode: code })}>Join trip</button>
-          </p>
-          {trip && (
-  <h3>{trip.destination}: code {trip.inviteCode}, members {trip.members.length}</h3>
-)}
-{trip && <Board key={trip._id} token={token} tripId={trip._id} />}
-{trip && <Chat key={`chat-${trip._id}`} token={token} tripId={trip._id} />}
-{trip && <Ask key={`ask-${trip._id}`} token={token} tripId={trip._id} />}
-
+          <p>{input('destination', 'Destination')}{input('budget', 'Group budget ₹', 'number')}
+            <button onClick={() => post('/trips', f, (t) => setTripId(t._id))}>Create trip</button></p>
+          <p>{input('inviteCode', 'Invite code')}
+            <button onClick={() => post('/trips/join', f, (t) => setTripId(t._id))}>Join trip</button></p>
+          <Home token={user.token} open={setTripId} />
+          {tripId && <Room key={tripId} user={user} tripId={tripId} />}
         </>
       )}
     </main>
